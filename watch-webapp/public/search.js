@@ -1,8 +1,8 @@
 import {loadPlaybackHistory,playbackContext,playbackLabel} from './playback-history.js';
-import {compactSources,discoveryMessage} from './source-request.js';
+import {discoveryMessage} from './source-request.js';
 import {aggregatorEvent} from './live-only.js';
 import {parseQuery} from './events.js';
-import {enabledCustomSources} from './custom-sources.js';
+import {loadDisabledSources,disabledSourcesKey} from './source-settings.js';
 import {eventCategory,EVENT_CATEGORIES} from './event-preferences.js';
 import {sourceAvailable,orderedSources,sourceCountLabel} from './playback-selection.js';
 
@@ -13,9 +13,9 @@ const labels={
 const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined&&text!==null)node.textContent=text;return node;};
 const playableSource=source=>sourceAvailable(source);
 const sourceKey=source=>source.mediaUrl||source.embedUrl||source.externalUrl||source.id||source.sourceUrl;
-const SOURCE_CACHE_PREFIX='cleanstream.eventSources.v4.';
-function readSourceCache(eventId){try{const value=JSON.parse(sessionStorage.getItem(`${SOURCE_CACHE_PREFIX}${eventId}`)||'null');if(value&&Date.now()-value.time<10*60*1000){value.sources=(value.sources||[]).filter(playableSource);return value;}}catch{}return null;}
-function writeSourceCache(eventId,sources,meta={}){try{sessionStorage.setItem(`${SOURCE_CACHE_PREFIX}${eventId}`,JSON.stringify({time:Date.now(),sources:sources.filter(playableSource),...meta}));}catch{}}
+const SOURCE_CACHE_PREFIX='cleanstream.eventSources.v5.';
+function readSourceCache(eventId){try{const value=JSON.parse(sessionStorage.getItem(`${SOURCE_CACHE_PREFIX}${eventId}`)||'null');if(value&&Date.now()-value.time<10*60*1000&&(value.off||'')===disabledSourcesKey()){value.sources=(value.sources||[]).filter(playableSource);return value;}}catch{}return null;}
+function writeSourceCache(eventId,sources,meta={}){try{sessionStorage.setItem(`${SOURCE_CACHE_PREFIX}${eventId}`,JSON.stringify({time:Date.now(),sources:sources.filter(playableSource),...meta,off:disabledSourcesKey()}));}catch{}}
 function contentCategory(item){return eventCategory(item)||'OTHER';}
 function liveBadge(){const badge=element('span','inline-live');badge.append(element('span','live-separator','·'),document.createTextNode(' '),element('span','live-label','LIVE'));return badge;}
 
@@ -36,7 +36,7 @@ export function initSearch(onWatch,onNavigate=()=>{},contextForChecks=()=>playba
   const stop=()=>{generation++;controllers.forEach(c=>c.abort());controllers=[];discoveryState.clear();};
   const controller=()=>{const c=new AbortController();controllers.push(c);return c;};
   const sourceRequest=(item,signal,mode='light',resume=false,recheck=false)=>fetch(`/api/events/${encodeURIComponent(item.id)}/sources`,{
-    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({customSources:compactSources(enabledCustomSources(),item),mode,resume,recheck,checkedProviderIds:resume?discoveryState.get(item.id)?.checkedProviderIds||[]:[],playbackHistory:loadPlaybackHistory().filter(value=>value.context===contextForChecks())}),signal
+    method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({disabledSources:loadDisabledSources(),mode,resume,recheck,checkedProviderIds:resume?discoveryState.get(item.id)?.checkedProviderIds||[]:[],playbackHistory:loadPlaybackHistory().filter(value=>value.context===contextForChecks())}),signal
   });
   const setExploreMode=value=>{home.classList.toggle('is-explore',value);filterRow.hidden=!value;form.hidden=value;};
   const bestPlayable=(id,item={})=>orderedSources(latest.get(id)||[],item,contextForChecks(),loadPlaybackHistory())[0]||null;

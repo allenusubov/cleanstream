@@ -6,9 +6,7 @@ import dns from 'node:dns/promises';
 import {ReusableBrowser} from '../lib/browser-lifecycle.js';
 import {requestErrorLog} from '../lib/error-log.js';
 import {excludedPlatform,aggregatorEvent} from '../public/live-only.js';
-import {addCustomSources,loadCustomSources,removeCustomSources,parseProfileLines,CUSTOM_SOURCE_KEY} from '../public/custom-sources.js';
 import {profileFromLinks} from '../lib/source-profile.js';
-import {customRegistry} from '../lib/custom-sources.js';
 import {resolve} from '../lib/resolver.js';
 
 function browser(){
@@ -62,46 +60,12 @@ test('error logs retain actual exception and cause without signed URLs or creden
   assert.match(record.cause.message,/Executable missing/);assert.equal(record.path,'/api/resolve');
   assert.ok(!JSON.stringify(record).includes('secret'));
 });
-test('bulk removal preserves unselected enabled state and profiles in one storage write',()=>{
-  const data=new Map();let writes=0;
-  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>{writes++;data.set(key,value);}};
-  data.set(CUSTOM_SOURCE_KEY,JSON.stringify([
-    {url:'https://a.example/',enabled:false,categories:{NBA:['https://a.example/nba']}},
-    {url:'https://b.example/',enabled:true},{url:'https://c.example/',enabled:true}
-  ]));
-  removeCustomSources(new Set(['https://b.example/','https://c.example/']),storage);
-  assert.equal(writes,1);const saved=loadCustomSources(storage);assert.equal(saved.length,1);
-  assert.equal(saved[0].enabled,false);assert.deepEqual(saved[0].categories.NBA,['https://a.example/nba']);
-  removeCustomSources([saved[0].url],storage);assert.deepEqual(loadCustomSources(storage),[]);
-});
-test('legacy profiles keep live routes and stop carrying movie/episode discovery data',()=>{
-  const data=JSON.stringify([{url:'https://sports.example/',categories:{TV:['https://sports.example/tv'],MOVIES:['https://sports.example/movies'],NBA:['https://sports.example/nba']},
-    support:{TV:'YES',NBA:'YES'},structure:{episodeTemplates:['https://sports.example/episode/{episode}'],titleTemplates:['https://sports.example/show/{title}'],searchTemplates:['https://sports.example/search?q={query}']}}]);
-  const saved=loadCustomSources({getItem:()=>data})[0];
-  assert.deepEqual(Object.keys(saved.categories),['NBA']);assert.equal(saved.support.TV,undefined);
-  assert.equal(saved.structure.episodeTemplates,undefined);assert.equal(saved.structure.titleTemplates,undefined);
-  assert.equal(saved.structure.searchTemplates.length,1);
-  const manual=parseProfileLines('NBA /nba\nTV /tv\nMOVIES /movies\nEPISODE /episode/{episode}','https://sports.example/');
-  assert.equal(manual.invalid,3);assert.equal(manual.categories.NBA[0],'https://sports.example/nba');
-});
 test('source learning finds live navigation and ignores movie/show navigation',()=>{
   const profile=profileFromLinks([{url:'https://sports.example/nba',text:'NBA'},
     {url:'https://sports.example/tv',text:'TV Shows'},{url:'https://sports.example/movies',text:'Movies'},
     {url:'https://sports.example/live',text:'Live Events'}],'https://sports.example/');
   assert.equal(profile.categories.NBA[0],'https://sports.example/nba');assert.equal(profile.categories.TV,undefined);
   assert.equal(profile.categories.MOVIES,undefined);assert.ok(!profile.hubs.some(url=>/\/(tv|movies)$/.test(url)));
-});
-test('removed platforms are rejected without blocking lookalike aggregator domains',async()=>{
-  for(const url of ['https://youtube.com/live/test','https://youtu.be/test','https://www.twitch.tv/test']){
-    assert.equal(excludedPlatform(url),true);await assert.rejects(resolve(url,'https://app.example'),/LIVE_AGGREGATORS_ONLY/);
-  }
-  assert.equal(excludedPlatform('https://youtube.com.sports.example/live'),false);
-  const storage={getItem:()=>null,setItem:()=>{}};
-  assert.equal(addCustomSources('https://youtube.com\nhttps://sports.example',storage).invalid,1);
-  const registry=await customRegistry(['https://twitch.tv/',{url:'https://sports.example/',categories:{TV:['https://sports.example/tv'],NBA:['https://sports.example/nba']}}]);
-  assert.equal(registry.length,1);assert.deepEqual(Object.keys(registry[0].categories),['NBA']);
-  assert.equal(aggregatorEvent({provider:'youtube',status:'live'}),false);assert.equal(aggregatorEvent({contentType:'tvm',kind:'tv'}),false);
-  assert.equal(aggregatorEvent({provider:'streamed',status:'live'}),true);
 });
 test('HTTP search returns live events only and removed playback routes stay disabled',async()=>{
   const originalFetch=global.fetch,originalDNS=dns.lookup;let server;const calls=[];

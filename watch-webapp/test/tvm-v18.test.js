@@ -1,27 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  addCustomSource,loadCustomSources,setCustomSourceProfile,parseProfileLines,recordCustomSourceSuccess,KNOWN_CATEGORIES
-} from '../public/custom-sources.js';
 import {profileFromLinks} from '../lib/source-profile.js';
 import {tmdbSearchQuery,normalizeMovie,normalizeTv,normalizeEpisode} from '../lib/tmdb.js';
 
 const storage=()=>{const data=new Map();return {getItem:k=>data.get(k)||null,setItem:(k,v)=>data.set(k,v)};};
-
-test('TVM custom sources support TV, MOVIES, and reusable search routes',()=>{
-  assert.ok(KNOWN_CATEGORIES.includes('TV'));
-  assert.ok(KNOWN_CATEGORIES.includes('MOVIES'));
-  const s=storage();addCustomSource('example.com',s);
-  const parsed=parseProfileLines('TV /tv\nMOVIES /movies\nSEARCH /search?q={query}','https://example.com/');
-  assert.equal(parsed.invalid,0);
-  setCustomSourceProfile('https://example.com/',parsed,s);
-  const item=loadCustomSources(s)[0];
-  assert.equal(item.support.TV,'YES');
-  assert.equal(item.support.MOVIES,'YES');
-  assert.equal(item.categories.TV[0],'https://example.com/tv');
-  assert.equal(item.categories.MOVIES[0],'https://example.com/movies');
-  assert.match(decodeURIComponent(item.structure.searchTemplates[0]),/\{query\}/);
-});
 
 test('site learning recognizes reusable TV and movie navigation',()=>{
   const profile=profileFromLinks([
@@ -46,15 +28,6 @@ test('TMDB helpers normalize show, movie, season, episode metadata',()=>{
   assert.equal(episode.seasonNumber,1);assert.equal(episode.episodeNumber,1);assert.equal(episode.airDate,'2008-01-20');assert.match(episode.title,/PILOT/);
 });
 
-
-test('TVM source learning persists browser search and reusable episode templates',()=>{
-  const s=storage();addCustomSource('example.com',s);
-  recordCustomSourceSuccess('https://example.com/',320,{structure:{browserSearch:true,searchTemplates:['https://example.com/search?q={query}'],episodeTemplates:['https://example.com/show/{title}-season-{season}-episode-{episode}/']}},s);
-  const item=loadCustomSources(s)[0];
-  assert.equal(item.structure.browserSearch,true);
-  assert.equal(item.structure.searchTemplates[0],'https://example.com/search?q={query}');
-  assert.equal(item.structure.episodeTemplates[0],'https://example.com/show/{title}-season-{season}-episode-{episode}/');
-});
 
 test('site learning can remember a browser search UI even without a reusable GET route',()=>{
   const profile=profileFromLinks([{url:'https://example.com/tv',text:'TV Shows'}],'https://example.com/',[],true);

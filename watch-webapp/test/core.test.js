@@ -90,41 +90,8 @@ test('frozen HLS is rejected instead of called healthy',async()=>{
   finally{global.fetch=old;}
 });
 
-import {customRegistry} from '../lib/custom-sources.js';
-import {normalizeCustomSourceUrl,loadCustomSources,addCustomSource,addCustomSources,setCustomSourceEnabled,removeCustomSource,likelyEventRoute} from '../public/custom-sources.js';
-
-test('custom source settings normalize, persist, toggle and remove browser registry rows',()=>{
-  const data=new Map();
-  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  assert.equal(normalizeCustomSourceUrl('example.com'),'https://example.com/');
-  addCustomSource('example.com',storage);
-  const saved=loadCustomSources(storage);assert.equal(saved.length,1);assert.equal(saved[0].url,'https://example.com/');assert.equal(saved[0].enabled,true);assert.deepEqual(saved[0].categories,{});assert.deepEqual(saved[0].eventLists,[]);
-  setCustomSourceEnabled('https://example.com/',false,storage);
-  assert.equal(loadCustomSources(storage)[0].enabled,false);
-  removeCustomSource('https://example.com/',storage);
-  assert.equal(loadCustomSources(storage).length,0);
-});
-
-test('custom source settings accept multiple newline-separated URLs in one add',()=>{
-  const data=new Map();
-  const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  const result=addCustomSources('example.com\nhttps://second.test/path\n\nexample.com',storage);
-  assert.equal(result.added,2);
-  assert.equal(result.existing,1);
-  const saved=loadCustomSources(storage);assert.equal(saved.length,2);assert.deepEqual(saved.map(item=>item.url),['https://example.com/','https://second.test/path']);assert.ok(saved.every(item=>item.enabled));
-});
-
-test('custom source URLs become wildcard discovery adapters',async()=>{
-  const sites=await customRegistry(['https://8.8.8.8/sports','https://8.8.8.8/sports']);
-  assert.equal(sites.length,1);
-  assert.equal(sites[0].custom,true);
-  assert.deepEqual(sites[0].leagues,['*']);
-  assert.equal(sites[0].dynamic,true);
-  assert.equal(sites[0].indexUrls[0],'https://8.8.8.8/sports');
-});
 
 import {profileFromLinks,likelyEventPage} from '../lib/source-profile.js';
-import {setCustomSourceProfile,mergeCustomSourceProfile,enabledCustomSources,parseProfileLines} from '../public/custom-sources.js';
 
 test('source TEST profile recognizes category and general event-list links across hosts',()=>{
   const profile=profileFromLinks([
@@ -137,53 +104,11 @@ test('source TEST profile recognizes category and general event-list links acros
   assert.equal(profile.eventLists[0],'https://events.example/live');
 });
 
-test('custom source profiles persist learned and manually supplied routes',()=>{
-  const data=new Map();const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  addCustomSource('example.com',storage);
-  setCustomSourceProfile('https://example.com/',{categories:{NFL:['https://catalog.example/nfl']},eventLists:['https://catalog.example/events']},storage);
-  const item=enabledCustomSources(storage)[0];
-  assert.equal(item.categories.NFL[0],'https://catalog.example/nfl');assert.equal(item.eventLists[0],'https://catalog.example/events');
-  const parsed=parseProfileLines('NBA https://other.example/nba\nEVENTS https://other.example/live');
-  assert.equal(parsed.categories.NBA[0],'https://other.example/nba');assert.equal(parsed.eventLists[0],'https://other.example/live');
-});
-
-
 test('source adapters are general by default and only sport-gated when explicitly restricted',()=>{
   const nfl={league:'NFL',sport:'football'};
   assert.equal(siteSupportsEvent({leagues:['NBA']},nfl),true);
   assert.equal(siteSupportsEvent({leagues:['NBA'],restrictLeagues:true},nfl),false);
   assert.equal(siteSupportsEvent({leagues:['*'],restrictLeagues:true},nfl),true);
-});
-
-test('custom profile editor accepts root-relative category paths',()=>{
-  const parsed=parseProfileLines(`NFL /nfl\nNBA /nba\nEVENTS /live`,'https://sports.example/');
-  assert.equal(parsed.categories.NFL[0],'https://sports.example/nfl');
-  assert.equal(parsed.categories.NBA[0],'https://sports.example/nba');
-  assert.equal(parsed.eventLists[0],'https://sports.example/live');
-  assert.equal(parsed.invalid,0);
-});
-
-test('source TEST merges learned routes without overwriting manual routes',()=>{
-  const data=new Map();const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  addCustomSource('example.com',storage);
-  setCustomSourceProfile('https://example.com/',{categories:{NFL:['https://example.com/nfl']},eventLists:['https://example.com/events']},storage);
-  mergeCustomSourceProfile('https://example.com/',{categories:{NFL:['https://catalog.example/nfl'],NBA:['https://example.com/nba']},eventLists:['https://catalog.example/live']},storage);
-  const item=enabledCustomSources(storage)[0];
-  assert.deepEqual(item.categories.NFL,['https://example.com/nfl','https://catalog.example/nfl']);
-  assert.equal(item.categories.NBA[0],'https://example.com/nba');
-  assert.deepEqual(item.eventLists,['https://example.com/events','https://catalog.example/live']);
-});
-
-
-test('manual custom routes preserve query strings and hash fragments exactly',()=>{
-  const parsed=parseProfileLines('NFL /#nfl\nNBA /?sport=nba#live\nEVENTS #events','https://sports.example/');
-  assert.equal(parsed.categories.NFL[0],'https://sports.example/#nfl');
-  assert.equal(parsed.categories.NBA[0],'https://sports.example/?sport=nba#live');
-  assert.equal(parsed.eventLists[0],'https://sports.example/#events');
-  const data=new Map();const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  addCustomSource('sports.example',storage);
-  setCustomSourceProfile('https://sports.example/',parsed,storage);
-  assert.equal(enabledCustomSources(storage)[0].categories.NFL[0],'https://sports.example/#nfl');
 });
 
 test('source TEST discovery keeps same-page hash category routes',()=>{
@@ -207,17 +132,6 @@ test('source TEST ignores matchup pages and articles when learning reusable cate
   assert.equal(profile.eventLists.some(url=>url.includes('/news/')),false);
   assert.equal(likelyEventPage(links[1]),true);
 });
-
-test('stored custom profiles discard obvious event pages while preserving reusable category routes',()=>{
-  assert.equal(likelyEventRoute('https://sports.example/nfl-streams'),false);
-  assert.equal(likelyEventRoute('https://sports.example/New-Orleans-Saints-vs-Atlanta-Falcons/69152'),true);
-  const data=new Map();const storage={getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,value)};
-  data.set('cleanstream.customSources.v1',JSON.stringify([{url:'https://sports.example/',enabled:true,categories:{NFL:['https://sports.example/nfl-streams','https://sports.example/New-Orleans-Saints-vs-Atlanta-Falcons/69152']},eventLists:[]}]))
-  const item=loadCustomSources(storage)[0];
-  assert.deepEqual(item.categories.NFL,['https://sports.example/nfl-streams']);
-});
-
-
 
 test('quick validation confirms a playable HLS candidate without requiring browser CORS headers',async()=>{
   const old=global.fetch;

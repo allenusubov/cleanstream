@@ -2,8 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import dns from 'node:dns/promises';
 import {PlaybackEvidence,recordPlayback,loadPlaybackHistory,playbackLabel,playbackContext,historyPriority} from '../public/playback-history.js';
-import {inspectionLabel,inspectionFailure} from '../public/source-status.js';
-import {loadCustomSources,CUSTOM_SOURCE_KEY,recordCustomSourceSuccess} from '../public/custom-sources.js';
 import {directoryLinks} from '../lib/directory.js';
 import {adapterRoutes,structuredEventLinks} from '../lib/provider-adapters.js';
 process.env.SOURCE_REGISTRY_JSON='[]';
@@ -35,14 +33,6 @@ test('repeated direct failures lower priority temporarily and successful retry r
   assert.equal(historyPriority(failed,now+7*3600000),0);
   recordPlayback(item,event,'chrome:local','success',{now:now+100,startupMs:400},saved);
   assert.ok(historyPriority(loadPlaybackHistory(saved)[0],now+101)>0);
-});
-test('legacy FAILED inspection retains routes and never means direct playback failed',()=>{
-  const saved=storage();saved.setItem(CUSTOM_SOURCE_KEY,JSON.stringify([{url:'https://sports.example/',categories:{NBA:['https://sports.example/nba#','https://sports.example/nba']},test:{status:'FAILED',reason:'TEST REQUEST FAILED'}}]));
-  const item=loadCustomSources(saved)[0];assert.deepEqual(item.categories.NBA,['https://sports.example/nba']);
-  assert.equal(inspectionLabel(item),'ROUTES SAVED · LAST CHECK INCOMPLETE');
-  assert.equal(inspectionFailure({code:'SOURCE_TIMEOUT'}).status,'INCOMPLETE');assert.deepEqual(loadPlaybackHistory(saved),[]);
-  recordCustomSourceSuccess(item.url,200,{categoryUrl:'https://sports.example/current-nba',sport:'NBA'},saved);
-  assert.equal(loadCustomSources(saved)[0].categories.NBA[0],'https://sports.example/current-nba');
 });
 test('event directory preserves empty/title links and contextual Watch links',()=>{
   const links=directoryLinks('<article><h2>Toronto Raptors vs Boston Celtics</h2><a href="/game/123">WATCH</a></article><a href="/jazz-vs-nuggets"></a><a href="/other" title="Knicks vs Nets"></a>','https://sports.example/');

@@ -13,6 +13,18 @@ import {cleanPlaybackHistory,historyPriority,hostOf} from '../public/playback-hi
 import {knownGscSite,gscFeedInPage,gscEventPages,gscPagePlayers,clearGscFeed} from './gsc-feed.js';
 
 const registry=JSON.parse(process.env.SOURCE_REGISTRY_JSON || fs.readFileSync(new URL('../sources.json',import.meta.url),'utf8'));
+// Public list of the built-in sources, for the Settings > Sources page.
+export function builtInSources(){
+  return registry.map(site=>{
+    const first=site.indexUrls?.[0]||'';
+    let host=site.displayHost||'';try{if(!host)host=new URL(first).hostname;}catch{}
+    return {id:String(site.id),name:String(site.name||site.id).toUpperCase(),host:String(host).replace(/^www\./i,'').toLowerCase(),url:first||(host?`https://${host}/`:''),leagues:Array.isArray(site.leagues)?site.leagues:['*'],enabled:site.enabled!==false};
+  });
+}
+export function cleanDisabledIds(values){
+  const known=new Set(registry.map(site=>String(site.id)));
+  return [...new Set((Array.isArray(values)?values:[]).map(value=>String(value)).filter(value=>known.has(value)))].sort();
+}
 const builtinResults=new Map();
 const jobs=new Map(), indexes=new Map(), indexJobs=new Map(), mirrorCache=new Map(), mirrorJobs=new Map(), routeHistory=new Map(), mirrorHistory=new Map(), eventPageHistory=new Map();
 const pool=new WorkPool(Math.max(1,Math.min(4,Number(process.env.EVENT_JOB_CONCURRENCY)||2)));
@@ -351,14 +363,16 @@ function pendingSource(site,target,event,score=25){
     providerHost:hostOf(site.displayHost||site.sourceRoot||site.indexUrls?.[0]||''),categoryUrl:target.categoryUrl||'',pending:true,deepVerified:false,mirrorLabel:target.text||'',sourceRoot:site.sourceRoot||site.indexUrls?.[0]||'',sourceUrl:target.kind==='page'?target.url:(target.parentUrl||target.url)
   };
 }
-export function eventJob(event,origin,customSites=[],{mode='light',resume=false,recheck=false,playbackHistory=[],checkedProviderIds=[]}={}) {
+export function eventJob(event,origin,customSites=[],{mode='light',resume=false,recheck=false,playbackHistory=[],checkedProviderIds=[],disabledSiteIds=[]}={}) {
   if(!watchable(event)) throw new AppError('EVENT_UNAVAILABLE',409);
   const light=mode!=='deep';
   playbackHistory=cleanPlaybackHistory(playbackHistory);
   const customKey=idFor(customSites.map(site=>JSON.stringify({
     root:site.indexUrls?.[0]||site.id,categories:site.categories||{},eventListUrls:site.eventListUrls||[],support:site.support||{},structure:site.structure||{}
   })).sort().join('|'));
-  const baseKey=`${origin}|${event.id}|${customKey}|${idFor(JSON.stringify(playbackHistory))}`;
+  const disabled=cleanDisabledIds(disabledSiteIds),disabledSet=new Set(disabled);
+  const activeRegistry=registry.filter(site=>!disabledSet.has(String(site.id)));
+  const baseKey=`${origin}|${event.id}|${customKey}|${idFor(JSON.stringify(playbackHistory))}|off:${disabled.join(',')}`;
   const key=`${baseKey}|${light?'light':'deep'}`;
   const old=jobs.get(key);
   if(!recheck&&old && !old.controller?.signal.aborted && (!old.done || (!resume&&old.expiresAt>Date.now()))) return old;
@@ -385,11 +399,11 @@ export function eventJob(event,origin,customSites=[],{mode='light',resume=false,
   };
   job.start=()=>{
     if(job.started)return;job.started=true;job.startedAt=Date.now();
-    const feedEnabled=[...registry,...customSites].some(site=>site.enabled!==false&&site.indexUrls?.some(knownGscSite));
+    const feedEnabled=[...activeRegistry,...customSites].some(site=>site.enabled!==false&&site.indexUrls?.some(knownGscSite));
     const budget=Math.max(5000,Math.min(120000,Number(process.env.DISCOVERY_TIMEOUT_MS)||(light?(feedEnabled?20000:12000):25000)));
     const timer=setTimeout(()=>controller.abort(new Error('SEARCH_LIMIT_REACHED')),budget);
     job.promise=withSignal(controller.signal,()=>pool.run(async()=>{
-      let sites=mergeProviders(registry,customSites).filter(site=>(['streamed','gsc'].includes(site.type)||site.custom||event.participants?.length>=2)&&siteSupportsEvent(site,event));
+      let sites=mergeProviders(activeRegistry,customSites).filter(site=>(['streamed','gsc'].includes(site.type)||site.custom||event.participants?.length>=2)&&siteSupportsEvent(site,event));
       const sport=String(event.league||event.sport||'OTHER').toUpperCase();
       sites=sites.map(site=>{
         const host=hostOf(site.displayHost||site.indexUrls?.[0]||'');

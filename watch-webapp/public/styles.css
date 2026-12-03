@@ -636,3 +636,8 @@ a { text-decoration: none; }
 .source-copy{min-width:0;flex:1;}
 .source-name{overflow-wrap:anywhere;}
 .source-rank{flex:0 0 auto;}
+
+/* Built-in sources list (Settings > Sources) */
+.custom-source-row.builtin-source-row{grid-template-columns:minmax(0,1fr) auto;}
+.builtin-source-link{color:var(--muted);text-decoration:none;}
+.builtin-source-link:hover,.builtin-source-link:focus-visible{color:var(--fg);text-decoration:underline;text-underline-offset:3px;outline:none;}

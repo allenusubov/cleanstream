@@ -1,20 +1,18 @@
 import {PlaybackEvidence,recordPlayback,playbackContext,loadPlaybackHistory,hostOf} from './playback-history.js';
-import {inspectionLabel,inspectionFailure,routeCount} from './source-status.js';
 import {eventMetadata,updatePlaybackMetadata} from './playback-metadata.js';
 import {boundedCastLoad} from './cast-operation.js';
 import {playResolvedCandidates} from './resolution-session.js';
 import {playSourceChoices} from './playback-selection.js';
 import {initSearch} from './search.js';
 import {livePosition} from './live-position.js';
-import {loadCustomSources,recordCustomSourceSuccess,addCustomSources,setCustomSourceEnabled,setCustomSourceProfile,mergeCustomSourceProfile,cleanupCustomSourceProfiles,removeCustomSource,removeCustomSources,saveCustomSources,customSourceDomain,profileLines,parseProfileLines,exportCustomSourcesPayload,importCustomSourcesPayload,encodeCustomSourcesShare,decodeCustomSourcesShare,ensureDefaultCustomSources} from './custom-sources.js';
+import {fetchBuiltInSources,loadDisabledSources,setSourceEnabled,removeLegacyCustomSources,playbackSummary} from './source-settings.js';
 import {loadEventPreferences,setEventCategoryEnabled,setEventCategoryOrder,setEventFavorites,tickerEvents,compactEventTitle} from './event-preferences.js';
 const $ = selector => document.querySelector(selector);
 const homeView = $('[data-view="home"]');
 const playerView = $('[data-view="player"]');
 const settingsView = $('[data-view="settings"]');
-const settingsList = $('#custom-source-list');
+const settingsList = $('#source-list');
 const settingsMessage = $('#settings-message');
-const customSourceInput = $('#custom-source-url');
 const categoryList=$('#event-category-list');
 const favoritesForm=$('#favorites-form');
 const favoritesInput=$('#favorites-input');
@@ -36,19 +34,7 @@ const tvButton = $('#tv-button');
 const tickerTrack=$('#ticker-track');
 const liveTicker=$('#live-ticker');
 const exploreButton=$('#explore-button');
-const testAllSourcesButton=$('#test-all-sources');
-const cleanupSourcesButton=$('#cleanup-sources');
-const importSourcesButton=$('#import-sources');
-const exportSourcesButton=$('#export-sources');
-const shareSourcesButton=$('#share-sources');
-const importSourcesFile=$('#import-sources-file');
-const selectAllSourcesButton=$('#select-all-sources');
-const clearSourceSelectionButton=$('#clear-source-selection');
-const deleteSelectedSourcesButton=$('#delete-selected-sources');
-const undoSourceDeletionButton=$('#undo-source-deletion');
-const selectionCount=$('#source-selection-count');
-let selectedSources=new Set();
-let deletedSources=[];
+let settingsRenderVersion=0;
 
 let hls = null;
 let providerFrame=null;
@@ -372,7 +358,6 @@ function startPlaybackFeedback(item,mode='local'){
     if(playbackAttempt!==attempt)return;
     const startupMs=Math.max(0,(attempt.firstProgressAt||Date.now())-attempt.startedAt);
     recordPlayback(item,event,context,'success',{startupMs});
-    if(item.sourceRoot)recordCustomSourceSuccess(item.sourceRoot,startupMs,{eventUrl:item.sourceUrl,mediaUrl:item.mediaUrl,mirrorLabel:item.mirrorLabel,categoryUrl:item.categoryUrl,sport:event?.league||event?.sport});
     window.dispatchEvent(new CustomEvent('cleanstream:playback-history-changed'));
   });
   playbackAttempt=attempt;
@@ -419,7 +404,7 @@ function showSettingsPage(section='menu') {
     const active=page.dataset.settingsPage===currentSettingsSection;page.hidden=!active;page.classList.toggle('is-active',active);
   });
   settingsMessage.textContent='';preferencesMessage.textContent='';
-  if(currentSettingsSection==='sources'){customSourceInput.value='';renderSettingsSources();}
+  if(currentSettingsSection==='sources')renderSettingsSources();
   if(currentSettingsSection==='preferences')renderEventPreferences();
 }
 function openSettingsPage(section='menu',push=true){
@@ -451,165 +436,38 @@ function renderEventPreferences(){
     row.append(handle,name,toggle);categoryList.append(row);
   }
 }
-function renderSourceProfile(copy,item) {
-  const profile=document.createElement('div');profile.className='custom-source-profile';
-  const entries=[];
-  if(item.test?.status){
-    const line=document.createElement('div');line.className='custom-source-profile-line';
-    const tag=document.createElement('span');tag.className='custom-source-profile-label';tag.textContent='LAST CHECK';
-    const value=document.createElement('span');value.className='custom-source-profile-link';value.textContent=['FAILED','UNREACHABLE'].includes(item.test.status)?'CHECK COULD NOT COMPLETE':item.test.reason||inspectionLabel(item);line.append(tag,value);profile.append(line);
+function sourceRow(item,disabled,history){
+  const on=item.enabled&&!disabled.has(item.id);
+  const row=document.createElement('div');row.className=`custom-source-row builtin-source-row${on?'':' is-off'}`;
+  const copy=document.createElement('div');copy.className='custom-source-copy';
+  const name=document.createElement('div');name.className='custom-source-domain';name.textContent=item.name;
+  const link=document.createElement(item.url?'a':'span');link.className='custom-source-status builtin-source-link';link.textContent=item.host.toUpperCase();
+  if(item.url){link.href=item.url;link.target='_blank';link.rel='noopener noreferrer';}
+  const played=document.createElement('div');played.className='custom-source-status';
+  played.textContent=playbackSummary(history.filter(record=>record.host===item.host));
+  copy.append(name,link);
+  if(!item.enabled){const status=document.createElement('div');status.className='custom-source-status';status.textContent='TURNED OFF IN THE APP CODE';copy.append(status);}
+  copy.append(played);
+  const actions=document.createElement('div');actions.className='custom-source-actions';
+  if(item.enabled){
+    const toggle=document.createElement('button');toggle.type='button';toggle.className='text-action';toggle.textContent=on?'ON':'OFF';
+    toggle.setAttribute('aria-label',`${item.name} is ${on?'on':'off'}. Turn ${on?'off':'on'}`);
+    toggle.addEventListener('click',()=>{setSourceEnabled(item.id,!on);renderSettingsSources();});
+    actions.append(toggle);
   }
-  for(const [key,urls] of Object.entries(item.categories||{}))for(const url of urls)entries.push([key,url]);
-  for(const url of item.eventLists||[])entries.push(['EVENTS',url]);
-  for(const url of item.structure?.searchTemplates||[])entries.push(['SEARCH',url]);
-  for(const [label,url] of entries){
-    const line=document.createElement('div');line.className='custom-source-profile-line';
-    const tag=document.createElement('span');tag.className='custom-source-profile-label';tag.textContent=['EVENTS','SEARCH'].includes(label)?label:`${label} · YES`;
-    const link=document.createElement('a');link.className='custom-source-profile-link';link.href=url;link.target='_blank';link.rel='noopener noreferrer';
-    try{const u=new URL(url);const tail=`${u.pathname}${u.search}${u.hash}`;link.textContent=`${u.hostname.replace(/^www\./i,'')}${tail==='/'?'':tail}`;}catch{link.textContent=url;}
-    line.append(tag,link);profile.append(line);
-  }
-  for(const [key,state] of Object.entries(item.support||{}))if(state==='NO'&&!(item.categories?.[key]||[]).length){
-    const line=document.createElement('div');line.className='custom-source-profile-line';
-    const tag=document.createElement('span');tag.className='custom-source-profile-label';tag.textContent=`${key} · NO`;
-    const value=document.createElement('span');value.className='custom-source-profile-link';value.textContent='NOT SERVED';line.append(tag,value);profile.append(line);
-  }
-  if(profile.childNodes.length)copy.append(profile);
+  row.append(copy,actions);return row;
 }
-function profileEditor(row,item) {
-  const old=row.querySelector('.custom-source-editor');if(old){old.remove();return;}
-  const editor=document.createElement('form');editor.className='custom-source-editor';
-  const textarea=document.createElement('textarea');textarea.rows=4;textarea.spellcheck=false;textarea.value=profileLines(item);
-  textarea.placeholder='NBA /#nba\nNFL /nfl\nEVENTS /live\nSEARCH /search?q={query}';
-  const buttons=document.createElement('div');buttons.className='custom-source-editor-actions';
-  const save=document.createElement('button');save.type='submit';save.className='text-action';save.textContent='SAVE';
-  const cancel=document.createElement('button');cancel.type='button';cancel.className='text-action';cancel.textContent='CANCEL';cancel.addEventListener('click',()=>editor.remove());
-  const note=document.createElement('div');note.className='custom-source-editor-note';note.textContent='ONE PER LINE · CATEGORY + URL, CATEGORY + NO, OR SEARCH + URL';
-  buttons.append(save,cancel);editor.append(textarea,note,buttons);
-  editor.addEventListener('submit',event=>{event.preventDefault();const parsed=parseProfileLines(textarea.value,item.url);setCustomSourceProfile(item.url,parsed);renderSettingsSources();if(parsed.invalid)settingsMessage.textContent=`${parsed.invalid} INVALID MAPPING${parsed.invalid===1?'':'S'} IGNORED`;});
-  row.append(editor);textarea.focus();
-}
-async function testCustomSourceProfile(item){
-  // Keep reusable category/index routes as TEST hints.
-  const cleaned=cleanupCustomSourceProfiles(item.url);
-  const current=cleaned.items.find(source=>source.url===item.url)||item;
-  const response=await fetch('/api/source-test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({
-    url:current.url,profile:{categories:current.categories||{},eventLists:current.eventLists||[],support:current.support||{},structure:current.structure||{}}
-  })});
-  let data;try{data=await response.json();}catch{throw new Error('CHECK INCOMPLETE');}
-  if(!response.ok){const error=new Error(data.code||'CHECK INCOMPLETE');error.code=data.code;throw error;}
-  mergeCustomSourceProfile(current.url,{categories:data.categories||{},eventLists:data.eventLists||[],support:data.support||{},structure:data.structure||{},test:{status:data.status||'PARTIAL',reason:data.reason||'',testedAt:data.testedAt||Date.now()},testedAt:data.testedAt||Date.now()});
-  // TEST itself should never leave behind random title pages or pagination copies.
-  cleanupCustomSourceProfiles(current.url);
-  return data;
-}
-function cleanupAllCustomSources(){
-  const result=cleanupCustomSourceProfiles();renderSettingsSources();
-  const parts=[];if(result.removed)parts.push(`${result.removed} JUNK LINK${result.removed===1?'':'S'} REMOVED`);if(result.normalized)parts.push(`${result.normalized} ROUTE${result.normalized===1?'':'S'} CLEANED`);
-  settingsMessage.textContent=parts.join(' · ')||'SOURCE PROFILES ALREADY CLEAN';
-}
-async function testAllCustomSources(){
-  const items=loadCustomSources().filter(item=>item.enabled);
-  if(!items.length){settingsMessage.textContent='NO ENABLED SOURCES';return;}
-  testAllSourcesButton.disabled=true;let index=0,done=0,learned=0,partial=0,unreachable=0,failed=0;
-  settingsMessage.textContent=`TESTING 0 / ${items.length}`;
-  const workers=Array.from({length:Math.min(4,items.length)},async()=>{
-    while(true){
-      const i=index++;if(i>=items.length)return;const item=items[i];
-      try{
-        const data=await testCustomSourceProfile(item);
-        if(data.status==='LEARNED')learned++;else if(['UNREACHABLE','INCOMPLETE'].includes(data.status))unreachable++;else partial++;
-      }catch(error){failed++;mergeCustomSourceProfile(item.url,{test:inspectionFailure(error)});}
-      done++;renderSettingsSources();settingsMessage.textContent=`TESTING ${done} / ${items.length}`;
-    }
-  });
-  await Promise.all(workers);testAllSourcesButton.disabled=false;renderSettingsSources();
-  const summary=[];if(learned)summary.push(`${learned} LEARNED`);if(partial)summary.push(`${partial} PARTIAL`);if(unreachable)summary.push(`${unreachable} UNREACHABLE`);if(failed)summary.push(`${failed} INCOMPLETE`);
-  settingsMessage.textContent=summary.join(' · ')||`${items.length} TESTED`;
-}
-function downloadSourceExport(){
-  const blob=new Blob([JSON.stringify(exportCustomSourcesPayload(),null,2)],{type:'application/json'});
-  const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='cleanstream-sources.json';document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),0);
-  settingsMessage.textContent='SOURCE EXPORT CREATED';
-}
-async function copyText(value){
-  try{await navigator.clipboard.writeText(value);return true;}catch{}
-  const area=document.createElement('textarea');area.value=value;area.style.position='fixed';area.style.opacity='0';document.body.append(area);area.select();let ok=false;try{ok=document.execCommand('copy');}catch{}area.remove();return ok;
-}
-async function shareCustomSources(){
-  const token=encodeCustomSourcesShare();const url=new URL(location.origin);url.hash=`sources=${token}`;
-  if(url.href.length>12000){settingsMessage.textContent='SOURCE LIST TOO LARGE FOR A SHARE LINK · USE EXPORT';return;}
-  settingsMessage.textContent=await copyText(url.href)?'SHARE LINK COPIED':'COPY FAILED · USE EXPORT';
-}
-function importSourcePayload(payload){
-  const result=importCustomSourcesPayload(payload);renderSettingsSources();settingsMessage.textContent=`${result.added} ADDED · ${result.updated} UPDATED${result.invalid?` · ${result.invalid} INVALID`:''}`;return result;
-}
-function importSharedSourcesFromHash(){
-  const match=location.hash.match(/^#sources=(.+)$/);if(!match)return false;
-  try{
-    const payload=decodeCustomSourcesShare(match[1]);
-    if(confirm('IMPORT CLEAN STREAM SOURCES?'))importCustomSourcesPayload(payload);
-  }catch{}
-  history.replaceState(history.state,'',location.pathname+location.search);return true;
-}
-
-function syncSourceSelection(){
-  const items=loadCustomSources(),urls=new Set(items.map(item=>item.url));
-  selectedSources=new Set([...selectedSources].filter(url=>urls.has(url)));
-  selectionCount.textContent=`${selectedSources.size} SELECTED`;
-  selectAllSourcesButton.disabled=!items.length;
-  clearSourceSelectionButton.disabled=!selectedSources.size;
-  deleteSelectedSourcesButton.disabled=!selectedSources.size;
-  deleteSelectedSourcesButton.textContent=selectedSources.size?`DELETE SELECTED (${selectedSources.size})`:'DELETE SELECTED';
-  undoSourceDeletionButton.hidden=!deletedSources.length;
-  settingsList.querySelectorAll('.custom-source-select').forEach(input=>{
-    input.checked=selectedSources.has(input.value);input.closest('.custom-source-row').classList.toggle('is-selected',input.checked);
-  });
-}
-function deleteSelectedSources(){
-  deletedSources=loadCustomSources().filter(item=>selectedSources.has(item.url));
-  if(!deletedSources.length)return;
-  removeCustomSources(selectedSources);selectedSources.clear();renderSettingsSources();
-  settingsMessage.textContent=`${deletedSources.length} SOURCE${deletedSources.length===1?'':'S'} DELETED`;
-}
-function undoSourceDeletion(){
-  const current=loadCustomSources(),existing=new Set(current.map(item=>item.url));
-  const restored=deletedSources.filter(item=>!existing.has(item.url));
-  saveCustomSources([...current,...restored]);deletedSources=[];renderSettingsSources();
-  settingsMessage.textContent=`${restored.length} SOURCE${restored.length===1?'':'S'} RESTORED`;
-}
-function renderSettingsSources() {
-  const items=loadCustomSources();settingsList.replaceChildren();syncSourceSelection();
-  const context=playbackContext(),byHost=new Map();
-  for(const record of loadPlaybackHistory()){if(record.context!==context)continue;const group=byHost.get(record.host)||[];group.push(record);byHost.set(record.host,group);}
-  if(!items.length){const empty=document.createElement('div');empty.className='custom-source-empty';empty.textContent='NO CUSTOM SOURCES ADDED';settingsList.append(empty);return;}
-  for(const item of items){
-    const row=document.createElement('div');row.className=`custom-source-row${item.enabled?'':' is-off'}`;
-    const select=document.createElement('input');select.type='checkbox';select.className='custom-source-select';select.value=item.url;select.checked=selectedSources.has(item.url);select.setAttribute('aria-label',`Select ${customSourceDomain(item.url)}`);
-    row.classList.toggle('is-selected',select.checked);select.addEventListener('change',()=>{select.checked?selectedSources.add(item.url):selectedSources.delete(item.url);syncSourceSelection();});
-    const copy=document.createElement('div');copy.className='custom-source-copy';
-    const domain=document.createElement('a');domain.className='custom-source-domain';domain.textContent=customSourceDomain(item.url);domain.href=item.url;domain.target='_blank';domain.rel='noopener noreferrer';
-    const status=document.createElement('div');status.className='custom-source-status';status.textContent=`${item.enabled?'ENABLED':'DISABLED'} · ${inspectionLabel(item)}`;copy.append(domain,status);
-    const playback=document.createElement('div');playback.className='custom-source-status';const outcomes=byHost.get(hostOf(item.url))||[];
-    const succeeded=outcomes.some(row=>row.lastSuccessAt),failed=outcomes.some(row=>row.lastFailureAt>row.lastSuccessAt);
-    playback.textContent=!outcomes.length?'DIRECT PLAYBACK · NOT TESTED':succeeded?(failed?'DIRECT PLAYBACK · PLAYED BEFORE · SOME FEEDS FAILED':'DIRECT PLAYBACK · PLAYED ON THIS BROWSER'):'DIRECT PLAYBACK · FAILED BEFORE · LOWER PRIORITY';copy.append(playback);renderSourceProfile(copy,item);
-    const actions=document.createElement('div');actions.className='custom-source-actions';
-    const toggle=document.createElement('button');toggle.type='button';toggle.className='text-action';toggle.textContent=item.enabled?'ON':'OFF';toggle.addEventListener('click',()=>{setCustomSourceEnabled(item.url,!item.enabled);renderSettingsSources();});
-    const test=document.createElement('button');test.type='button';test.className='text-action';test.textContent='TEST';
-    test.addEventListener('click',async()=>{
-      test.disabled=true;status.textContent='SCANNING';
-      try{
-        const data=await testCustomSourceProfile(item);const count=Object.values(data.categories||{}).flat().length+(data.eventLists||[]).length;
-        if(['UNREACHABLE','INCOMPLETE'].includes(data.status))settingsMessage.textContent='CHECK INCOMPLETE · SAVED ROUTES KEPT';
-        else if(count)settingsMessage.textContent=`${count} DISCOVERY LINK${count===1?'':'S'} SAVED`;
-        else settingsMessage.textContent='REACHABLE · CATEGORY SUPPORT UNKNOWN';
-        renderSettingsSources();
-      }catch(error){mergeCustomSourceProfile(item.url,{test:inspectionFailure(error)});settingsMessage.textContent='CHECK INCOMPLETE · SAVED ROUTES KEPT';renderSettingsSources();}finally{test.disabled=false;}
-    });
-    const edit=document.createElement('button');edit.type='button';edit.className='text-action';edit.textContent='EDIT';edit.addEventListener('click',()=>profileEditor(row,item));
-    const remove=document.createElement('button');remove.type='button';remove.className='text-action';remove.textContent='REMOVE';remove.addEventListener('click',()=>{removeCustomSource(item.url);renderSettingsSources();});
-    actions.append(toggle,test,edit,remove);row.append(select,copy,actions);settingsList.append(row);
-  }
+async function renderSettingsSources() {
+  const version=++settingsRenderVersion;
+  if(!settingsList.childNodes.length){const loading=document.createElement('div');loading.className='custom-source-empty';loading.textContent='LOADING SOURCES';settingsList.append(loading);}
+  let items;
+  try{items=await fetchBuiltInSources();}
+  catch{if(version!==settingsRenderVersion)return;settingsList.replaceChildren();settingsMessage.textContent='SOURCES COULD NOT LOAD — TRY AGAIN';return;}
+  if(version!==settingsRenderVersion)return;
+  const disabled=new Set(loadDisabledSources()),history=loadPlaybackHistory();
+  settingsList.replaceChildren();settingsMessage.textContent='';
+  if(!items.length){const empty=document.createElement('div');empty.className='custom-source-empty';empty.textContent='NO SOURCES';settingsList.append(empty);return;}
+  for(const item of items)settingsList.append(sourceRow(item,disabled,history));
 }
 function openSettings() {openSettingsPage('menu');}
 
@@ -1020,35 +878,8 @@ tvButton.addEventListener('click', async () => {
 });
 $('#link-form').addEventListener('submit', event => {event.preventDefault();openStream();});
 $('#settings-button').addEventListener('click', openSettings);
-testAllSourcesButton?.addEventListener('click',testAllCustomSources);
-cleanupSourcesButton?.addEventListener('click',cleanupAllCustomSources);
-selectAllSourcesButton.addEventListener('click',()=>{selectedSources=new Set(loadCustomSources().map(item=>item.url));syncSourceSelection();});
-clearSourceSelectionButton.addEventListener('click',()=>{selectedSources.clear();syncSourceSelection();});
-deleteSelectedSourcesButton.addEventListener('click',deleteSelectedSources);
-undoSourceDeletionButton.addEventListener('click',undoSourceDeletion);
-exportSourcesButton?.addEventListener('click',downloadSourceExport);
-shareSourcesButton?.addEventListener('click',shareCustomSources);
-importSourcesButton?.addEventListener('click',()=>importSourcesFile?.click());
-importSourcesFile?.addEventListener('change',async()=>{
-  const file=importSourcesFile.files?.[0];if(!file)return;
-  try{importSourcePayload(JSON.parse(await file.text()));}catch{settingsMessage.textContent='INVALID SOURCE EXPORT';}
-  importSourcesFile.value='';
-});
 document.querySelectorAll('[data-open-settings]').forEach(button=>button.addEventListener('click',()=>openSettingsPage(button.dataset.openSettings)));
 favoritesForm.addEventListener('submit',event=>{event.preventDefault();const prefs=setEventFavorites(favoritesInput.value);favoritesInput.value=prefs.favorites.join('\n');preferencesMessage.textContent='FAVORITES SAVED';});
-$('#custom-source-form').addEventListener('submit',event=>{
-  event.preventDefault();settingsMessage.textContent='';
-  try{
-    const result=addCustomSources(customSourceInput.value);
-    customSourceInput.value='';renderSettingsSources();
-    const parts=[];
-    if(result.added)parts.push(`${result.added} ${result.added===1?'SOURCE':'SOURCES'} ADDED`);
-    if(result.existing)parts.push(`${result.existing} ALREADY SAVED`);
-    if(result.invalid)parts.push(`${result.invalid} INVALID`);
-    if(result.limit)parts.push(`${result.limit} OVER LIMIT`);
-    settingsMessage.textContent=parts.join(' · ')||'SOURCES SAVED';
-  }catch(error){settingsMessage.textContent=error.message||'ENTER VALID SOURCE URLS';customSourceInput.focus();}
-});
 $('#settings-back').addEventListener('click',()=>{
   if(currentSettingsSection!=='menu'){showSettingsPage('menu');navigate({view:'settings',section:'menu'},true);return;}
   if(history.state?.cleanStream&&history.state.depth>0)history.back();
@@ -1216,8 +1047,7 @@ document.querySelectorAll('.home-link').forEach(link=>link.addEventListener('cli
 addEventListener('popstate',restoreRoute);
 if(!history.state?.cleanStream)history.replaceState({cleanStream:true,depth:0},'');
 async function bootstrap(){
-  importSharedSourcesFromHash();
-  await ensureDefaultCustomSources();
+  removeLegacyCustomSources();
   await restoreRoute();
   loadLiveWindow(false);
 }

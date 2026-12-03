@@ -16,6 +16,6 @@ WATCH tries the event’s alternative media and stream pages before retrying a f
 - Three seconds of advancing video records playback evidence. Finding or downloading media on the server does not prove device or Cast compatibility.
 - Website inspection has separate partial/incomplete statuses, preserves saved routes, and checks known category routes even when the homepage fails.
 - Chrome prefers hls.js. Safari/iOS prefers native playback, with hls.js fallback when available.
-- Custom source selection, bulk deletion and undo, stream-only refresh, jump to live, AirPlay/Cast, and event metadata remain.
+- Settings > Sources lists the built-in sources from sources.json with per-device on/off switches and playback history; custom sources were removed. Stream-only refresh, jump to live, AirPlay/Cast, and event metadata remain.
 
 Playback history stays in this browser and is sent with explicit checks for ranking. No paid APIs or new services were added. Video is not relayed through Cloud Run. Source restrictions can still prevent direct playback; hosting free-tier limits do not guarantee zero charges.

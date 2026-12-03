@@ -63,36 +63,15 @@
         <section class="settings-page is-active" data-settings-page="menu">
           <h1 class="settings-title">SETTINGS</h1>
           <nav class="settings-directory" aria-label="Settings sections">
-            <button class="settings-directory-row" type="button" data-open-settings="sources"><span>CUSTOM SOURCES</span><span aria-hidden="true">&gt;</span></button>
+            <button class="settings-directory-row" type="button" data-open-settings="sources"><span>SOURCES</span><span aria-hidden="true">&gt;</span></button>
             <button class="settings-directory-row" type="button" data-open-settings="preferences"><span>EVENT DISPLAY PREFERENCES</span><span aria-hidden="true">&gt;</span></button>
           </nav>
         </section>
 
         <section class="settings-page" data-settings-page="sources" hidden>
-          <div class="settings-title-row">
-            <h1 class="settings-title">CUSTOM SOURCES</h1>
-            <div class="settings-source-tools" aria-label="Custom source tools">
-              <button class="text-action" id="test-all-sources" type="button">TEST ALL</button>
-              <button class="text-action" id="cleanup-sources" type="button">CLEAN UP</button>
-              <button class="text-action" id="import-sources" type="button">IMPORT</button>
-              <button class="text-action" id="export-sources" type="button">EXPORT</button>
-              <button class="text-action" id="share-sources" type="button">SHARE</button>
-              <input id="import-sources-file" type="file" accept="application/json,.json" hidden />
-            </div>
-          </div>
-          <form class="search-row settings-add-row" id="custom-source-form">
-            <textarea id="custom-source-url" rows="4" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ADD SOURCE URLS" aria-label="Add source URLs, one per line"></textarea>
-            <button class="text-action" type="submit">ADD</button>
-          </form>
+          <h1 class="settings-title">SOURCES</h1>
           <p class="message settings-message" id="settings-message" aria-live="polite"></p>
-          <div class="source-selection-tools" aria-label="Source selection">
-            <button class="text-action" id="select-all-sources" type="button">SELECT ALL</button>
-            <button class="text-action" id="clear-source-selection" type="button" disabled>CLEAR SELECTION</button>
-            <span id="source-selection-count" aria-live="polite">0 SELECTED</span>
-            <button class="text-action" id="delete-selected-sources" type="button" disabled>DELETE SELECTED</button>
-            <button class="text-action" id="undo-source-deletion" type="button" hidden>UNDO DELETE</button>
-          </div>
-          <div class="custom-source-list" id="custom-source-list"></div>
+          <div class="custom-source-list" id="source-list"></div>
         </section>
 
         <section class="settings-page" data-settings-page="preferences" hidden>
