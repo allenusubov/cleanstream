@@ -3,20 +3,14 @@
     "id": "sportycos",
     "name": "SPORTYCOS",
     "type": "gsc",
-    "leagues": ["*"],
-    "indexUrls": ["https://sportycos.com/us/us.html"],
-    "displayHost": "sportycos.com",
-    "enabled": true
-  },
-  {
-    "id": "streamed",
-    "name": "STREAMED",
-    "type": "streamed",
     "leagues": [
       "*"
     ],
-    "enabled": true,
-    "displayHost": "streamed.pk"
+    "indexUrls": [
+      "https://sportycos.com/us/us.html"
+    ],
+    "displayHost": "sportycos.com",
+    "enabled": true
   },
   {
     "id": "wildgames",
@@ -37,20 +31,96 @@
     "id": "streamseast",
     "name": "STREAMSEAST",
     "leagues": [
-      "NBA"
+      "*"
     ],
     "indexUrls": [
+      "https://streameaste.is/",
       "https://streamseast.eu/nba/",
       "https://streamseast.eu/"
     ],
+    "allowedHosts": [],
+    "dynamic": true,
+    "enabled": true,
+    "displayHost": "streameaste.is",
+    "restrictLeagues": false
+  },
+  {
+    "id": "ppvst",
+    "name": "PPV.ST",
+    "leagues": [
+      "*"
+    ],
+    "indexUrls": [
+      "https://ppv.st/"
+    ],
     "allowedHosts": [
-      "streamseast.eu"
+      "ppv.st",
+      "ppv.land"
     ],
     "dynamic": true,
     "enabled": true,
-    "status": "User-confirmed working domain; discover event pages from the NBA/index pages",
-    "displayHost": "streamseast.eu",
-    "restrictLeagues": true
+    "displayHost": "ppv.st"
+  },
+  {
+    "id": "roxiestreams",
+    "name": "ROXIESTREAMS",
+    "leagues": [
+      "*"
+    ],
+    "indexUrls": [
+      "https://roxiestreams.su/",
+      "https://roxiestreams.my/",
+      "https://roxiestreams.online/"
+    ],
+    "allowedHosts": [],
+    "dynamic": true,
+    "enabled": true,
+    "displayHost": "roxiestreams.su"
+  },
+  {
+    "id": "daddylive",
+    "name": "DADDYLIVE",
+    "leagues": [
+      "*"
+    ],
+    "indexUrls": [
+      "https://daddylive.mov/"
+    ],
+    "allowedHosts": [],
+    "dynamic": true,
+    "enabled": true,
+    "displayHost": "daddylive.mov"
+  },
+  {
+    "id": "watchfooty",
+    "name": "WATCHFOOTY",
+    "leagues": [
+      "*"
+    ],
+    "indexUrls": [
+      "https://watchfooty.st/"
+    ],
+    "allowedHosts": [
+      "watchfooty.st"
+    ],
+    "dynamic": true,
+    "enabled": true,
+    "displayHost": "watchfooty.st"
+  },
+  {
+    "id": "fawanews",
+    "name": "FAWANEWS",
+    "leagues": [
+      "*"
+    ],
+    "indexUrls": [
+      "http://www.fawanews.sc/",
+      "https://fawanews.dev/"
+    ],
+    "allowedHosts": [],
+    "dynamic": true,
+    "enabled": true,
+    "displayHost": "fawanews.sc"
   },
   {
     "id": "tvsportslive",
@@ -69,39 +139,6 @@
     ],
     "dynamic": true,
     "enabled": true,
-    "status": "User-confirmed event page works; use browser fallback when ordinary index fetch is blocked",
     "displayHost": "tvsportslive.fr"
-  },
-  {
-    "id": "ihdstreams",
-    "name": "IHDSTREAMS",
-    "leagues": [
-      "*"
-    ],
-    "indexUrls": [
-      "https://ihdstreams.top/"
-    ],
-    "allowedHosts": [
-      "ihdstreams.top"
-    ],
-    "enabled": false,
-    "status": "Needs a reachable current event index before enabling",
-    "displayHost": "ihdstreams.top"
-  },
-  {
-    "id": "streameast",
-    "name": "STREAMEAST",
-    "leagues": [
-      "*"
-    ],
-    "indexUrls": [
-      "https://streameastslive.com/"
-    ],
-    "allowedHosts": [],
-    "enabled": false,
-    "waitSelector": "#seMatches .row-link",
-    "status": "Old domain; keep disabled unless manually re-confirmed",
-    "dynamic": true,
-    "displayHost": "streameastslive.com"
   }
 ]
